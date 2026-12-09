@@ -1,0 +1,34 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Offline AI models (~773 MB, exceeds GitHub 100 MB per-file limit)
+# Restore locally anytime with: npm run bundle-models
+public/models/
+
+# Staff-uploaded local formal attire PNGs & auto-generated manifest
+# (public/attire/README.md stays tracked; vite.config.js auto-creates attire.json)
+public/attire/attire.json
+public/attire/*.png
+public/attire/*.webp
+public/attire/*.jpg
+public/attire/*.jpeg
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & OS/editor clutter
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo

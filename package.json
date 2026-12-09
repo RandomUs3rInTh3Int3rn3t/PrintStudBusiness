@@ -1,0 +1,29 @@
+{
+  "name": "ph-id-photo-prep",
+  "private": true,
+  "version": "1.2.0",
+  "type": "module",
+  "description": "100% client-side ID photo preparation studio for Philippine printing shops with MediaPipe + Florence-2 WebGPU + SmolVLM Visual Checker.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "bundle-models": "node scripts/bundle-offline-models.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "@huggingface/transformers": "^3.4.0",
+    "@imgly/background-removal": "^1.7.0",
+    "@mediapipe/tasks-vision": "^0.10.18",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "vite": "^6.0.7"
+  }
+}
