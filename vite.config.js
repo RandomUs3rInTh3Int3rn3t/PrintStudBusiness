@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -7,6 +9,7 @@ import react from '@vitejs/plugin-react';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ATTIRE_DIR = path.resolve(__dirname, 'public', 'attire');
 const ATTIRE_MANIFEST = path.join(ATTIRE_DIR, 'attire.json');
+const WIN_PRINT_SCRIPT = path.resolve(__dirname, 'scripts', 'win-direct-print.ps1');
 
 // Cross-origin isolation with COEP: credentialless enables SharedArrayBuffer for
 // @imgly/background-removal while allowing @mediapipe/tasks-vision and
@@ -248,8 +251,187 @@ function localAttireStoragePlugin() {
   };
 }
 
+function runWinPrintScript(args, timeoutMs = 20000) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', WIN_PRINT_SCRIPT, ...args],
+      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true },
+      (err, stdout, stderr) => {
+        const rawOut = String(stdout || '').trim();
+        const lines = rawOut
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (lines[i].startsWith('{') && lines[i].endsWith('}')) {
+            try {
+              resolve(JSON.parse(lines[i]));
+              return;
+            } catch {
+              // Keep scanning earlier lines
+            }
+          }
+        }
+        if (err) {
+          reject(new Error(String(stderr || err.message || 'Direct print command failed.').trim()));
+          return;
+        }
+        reject(new Error('Unexpected output from Windows direct print helper.'));
+      }
+    );
+  });
+}
+
+function createLocalDirectPrintMiddleware() {
+  return async (req, res, next) => {
+    const rawUrl = req.url || '';
+    const pathname = rawUrl.split('?')[0];
+
+    if (pathname === '/api/printers' && req.method === 'GET') {
+      if (process.platform !== 'win32') {
+        sendJson(res, 200, {
+          supported: false,
+          platform: process.platform,
+          spoolerRunning: false,
+          printers: [],
+        });
+        return;
+      }
+      try {
+        const data = await runWinPrintScript(['-Action', 'list'], 15000);
+        sendJson(res, 200, data);
+      } catch (err) {
+        sendJson(res, 500, {
+          supported: true,
+          spoolerRunning: false,
+          printers: [],
+          error: err?.message || 'Could not query Windows printers.',
+        });
+      }
+      return;
+    }
+
+    if (pathname === '/api/printers/preferences' && req.method === 'POST') {
+      if (process.platform !== 'win32') {
+        sendJson(res, 400, { ok: false, error: 'Direct Windows Printing is only available on Windows.' });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req, 256 * 1024);
+        const printerName = String(body?.printerName || '').trim();
+        if (!printerName) {
+          sendJson(res, 400, { ok: false, error: 'Printer name is required.' });
+          return;
+        }
+        const data = await runWinPrintScript(
+          ['-Action', 'preferences', '-PrinterName', printerName],
+          10000
+        );
+        sendJson(res, data?.ok ? 200 : 400, data);
+      } catch (err) {
+        sendJson(res, 500, {
+          ok: false,
+          error: err?.message || 'Could not open printer preferences.',
+        });
+      }
+      return;
+    }
+
+    if (pathname === '/api/print' && req.method === 'POST') {
+      if (process.platform !== 'win32') {
+        sendJson(res, 400, { ok: false, error: 'Direct Windows Printing is only available on Windows.' });
+        return;
+      }
+      let tempFile = '';
+      try {
+        const body = await readJsonBody(req, 45 * 1024 * 1024);
+        const printerName = String(body?.printerName || '').trim();
+        const pngDataUrl = String(body?.pngDataUrl || '');
+        const paperId = ['A4', '5R', '4R'].includes(body?.paperId) ? body.paperId : 'A4';
+        const widthMm = Number(body?.widthMm) || 210;
+        const heightMm = Number(body?.heightMm) || 297;
+        const mediaTypeId = String(body?.mediaTypeId || '');
+        const mediaTypeNs = String(body?.mediaTypeNs || '');
+        const qualityId = String(body?.qualityId || '');
+        const qualityNs = String(body?.qualityNs || '');
+        const copies = Math.max(1, Math.min(20, Math.round(Number(body?.copies) || 1)));
+        const borderless = body?.borderless ? '1' : '0';
+        const jobName = String(body?.jobName || `PH ID Studio - ${paperId}`).slice(0, 80);
+
+        if (!printerName) {
+          sendJson(res, 400, { ok: false, error: 'Please select a printer first.' });
+          return;
+        }
+        const match = pngDataUrl.match(/^data:image\/png;base64,(.+)$/i);
+        if (!match) {
+          sendJson(res, 400, { ok: false, error: 'Expected a 300 DPI PNG image payload.' });
+          return;
+        }
+        if (widthMm < 30 || widthMm > 600 || heightMm < 30 || heightMm > 800) {
+          sendJson(res, 400, { ok: false, error: 'Invalid physical paper dimensions.' });
+          return;
+        }
+
+        const pngBuffer = Buffer.from(match[1], 'base64');
+        const unique = `ph-id-print-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
+        tempFile = path.join(os.tmpdir(), unique);
+        await fs.writeFile(tempFile, pngBuffer);
+
+        const psArgs = [
+          '-Action', 'print',
+          '-PrinterName', printerName,
+          '-ImagePath', tempFile,
+          '-PaperId', paperId,
+          '-WidthMm', String(widthMm),
+          '-HeightMm', String(heightMm),
+          '-Copies', String(copies),
+          '-Borderless', borderless,
+          '-JobName', jobName,
+        ];
+        if (mediaTypeId) {
+          psArgs.push('-MediaTypeId', mediaTypeId);
+          if (mediaTypeNs) psArgs.push('-MediaTypeNs', mediaTypeNs);
+        }
+        if (qualityId) {
+          psArgs.push('-QualityId', qualityId);
+          if (qualityNs) psArgs.push('-QualityNs', qualityNs);
+        }
+
+        const data = await runWinPrintScript(psArgs, 60000);
+        sendJson(res, data?.ok ? 200 : 500, data);
+      } catch (err) {
+        sendJson(res, 500, {
+          ok: false,
+          error: err?.message || 'Direct print job failed.',
+        });
+      } finally {
+        if (tempFile) {
+          await fs.unlink(tempFile).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    next();
+  };
+}
+
+function localDirectPrintPlugin() {
+  const middleware = createLocalDirectPrintMiddleware();
+  return {
+    name: 'local-windows-direct-print',
+    configureServer(server) {
+      server.middlewares.use(middleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(middleware);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), localAttireStoragePlugin()],
+  plugins: [react(), localAttireStoragePlugin(), localDirectPrintPlugin()],
   server: {
     port: 5173,
     headers: crossOriginHeaders,

@@ -1,4 +1,4 @@
-import React, { memo, useCallback } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
   LayoutGrid,
@@ -11,6 +11,19 @@ import PrintStep1Photo from './PrintStep1Photo';
 import PrintStep2Packages from './PrintStep2Packages';
 import PrintStep3Export from './PrintStep3Export';
 import PrintLiveStage from './PrintLiveStage';
+import { renderCleanSheetCanvas } from '../../utils/printSheetEngine';
+import {
+  DRIVER_DEFAULT_OPTION,
+  canvasToPngDataUrlAsync,
+  fetchLocalPrinters,
+  getMediaLabel,
+  getQualityLabel,
+  loadDirectPrintPrefs,
+  openPrinterPreferences,
+  resolvePrinterSettings,
+  saveDirectPrintPrefs,
+  sendDirectPrintJob,
+} from '../../utils/directPrintClient';
 
 const PRINT_STEPS = [
   { id: 1, label: 'Photo', icon: ImageIcon },
@@ -66,12 +79,273 @@ function PrintStudio({
   onRemoveSheetItem,
   onClearSheet,
   onPrintNow,
+  onLogDirectPrintSale,
+  onNotify,
   onDownloadPng,
   onDownloadPdf,
   onOpenSalesLog,
   onGoToPrep,
   onPrepNextCustomer,
 }) {
+  const [directPrintStatus, setDirectPrintStatus] = useState({
+    loading: true,
+    supported: false,
+    spoolerRunning: false,
+    error: '',
+    printers: [],
+  });
+  const [printerPrefs, setPrinterPrefs] = useState(() => loadDirectPrintPrefs());
+  const [selectedPrinterName, setSelectedPrinterName] = useState('');
+  const [mediaTypeId, setMediaTypeId] = useState(DRIVER_DEFAULT_OPTION);
+  const [mediaTypeNs, setMediaTypeNs] = useState('');
+  const [qualityId, setQualityId] = useState(DRIVER_DEFAULT_OPTION);
+  const [qualityNs, setQualityNs] = useState('');
+  const [copies, setCopies] = useState(1);
+  const [directPrintBusy, setDirectPrintBusy] = useState(false);
+  const [directPrintFeedback, setDirectPrintFeedback] = useState(null);
+
+  const directPrintBusyRef = useRef(false);
+  const printerPrefsRef = useRef(printerPrefs);
+  printerPrefsRef.current = printerPrefs;
+
+  const refreshPrinters = useCallback(async ({ showNotice = false } = {}) => {
+    setDirectPrintStatus((prev) => ({ ...prev, loading: true, error: '' }));
+    const data = await fetchLocalPrinters();
+    const printers = Array.isArray(data?.printers) ? data.printers : [];
+    setDirectPrintStatus({
+      loading: false,
+      supported: Boolean(data?.supported),
+      spoolerRunning: Boolean(data?.spoolerRunning),
+      error: data?.error || '',
+      printers,
+    });
+
+    const resolved = resolvePrinterSettings(printers, printerPrefsRef.current);
+    setSelectedPrinterName(resolved.printerName);
+    setMediaTypeId(resolved.mediaTypeId);
+    setMediaTypeNs(resolved.mediaTypeNs);
+    setQualityId(resolved.qualityId);
+    setQualityNs(resolved.qualityNs);
+
+    if (showNotice && onNotify) {
+      if (printers.length > 0) {
+        onNotify(`Found ${printers.length} Windows printer${printers.length === 1 ? '' : 's'}.`);
+      } else if (data?.error) {
+        onNotify(data.error);
+      } else {
+        onNotify('No Windows printers detected.');
+      }
+    }
+  }, [onNotify]);
+
+  useEffect(() => {
+    refreshPrinters();
+  }, [refreshPrinters]);
+
+  const selectedPrinter = useMemo(
+    () => directPrintStatus.printers.find((p) => p.name === selectedPrinterName) || null,
+    [directPrintStatus.printers, selectedPrinterName]
+  );
+
+  const persistSelection = useCallback((nextPrinterName, nextMediaId, nextMediaNs, nextQualityId, nextQualityNs) => {
+    setPrinterPrefs((prev) => {
+      const next = {
+        printerName: nextPrinterName,
+        byPrinter: {
+          ...(prev.byPrinter || {}),
+          ...(nextPrinterName
+            ? {
+                [nextPrinterName]: {
+                  mediaTypeId: nextMediaId,
+                  mediaTypeNs: nextMediaNs,
+                  qualityId: nextQualityId,
+                  qualityNs: nextQualityNs,
+                },
+              }
+            : {}),
+        },
+      };
+      saveDirectPrintPrefs(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectPrinter = useCallback(
+    (name) => {
+      setDirectPrintFeedback(null);
+      const nextPrefs = { ...printerPrefsRef.current, printerName: name };
+      const resolved = resolvePrinterSettings(directPrintStatus.printers, nextPrefs);
+      setSelectedPrinterName(resolved.printerName);
+      setMediaTypeId(resolved.mediaTypeId);
+      setMediaTypeNs(resolved.mediaTypeNs);
+      setQualityId(resolved.qualityId);
+      setQualityNs(resolved.qualityNs);
+      persistSelection(
+        resolved.printerName,
+        resolved.mediaTypeId,
+        resolved.mediaTypeNs,
+        resolved.qualityId,
+        resolved.qualityNs
+      );
+    },
+    [directPrintStatus.printers, persistSelection]
+  );
+
+  const handleSelectMediaType = useCallback(
+    (nextId) => {
+      setDirectPrintFeedback(null);
+      const opt = (selectedPrinter?.mediaTypes || []).find((m) => m.id === nextId);
+      const nextNs = nextId === DRIVER_DEFAULT_OPTION ? '' : opt?.ns || '';
+      setMediaTypeId(nextId);
+      setMediaTypeNs(nextNs);
+      persistSelection(selectedPrinterName, nextId, nextNs, qualityId, qualityNs);
+    },
+    [selectedPrinter, selectedPrinterName, qualityId, qualityNs, persistSelection]
+  );
+
+  const handleSelectQuality = useCallback(
+    (nextId) => {
+      setDirectPrintFeedback(null);
+      const opt = (selectedPrinter?.qualities || []).find((q) => q.id === nextId);
+      const nextNs = nextId === DRIVER_DEFAULT_OPTION ? '' : opt?.ns || '';
+      setQualityId(nextId);
+      setQualityNs(nextNs);
+      persistSelection(selectedPrinterName, mediaTypeId, mediaTypeNs, nextId, nextNs);
+    },
+    [selectedPrinter, selectedPrinterName, mediaTypeId, mediaTypeNs, persistSelection]
+  );
+
+  const handleCopiesChange = useCallback((nextVal) => {
+    const clamped = Math.max(1, Math.min(20, Math.round(Number(nextVal) || 1)));
+    setCopies(clamped);
+  }, []);
+
+  const handleOpenDriverPreferences = useCallback(async () => {
+    if (!selectedPrinterName) return;
+    try {
+      const res = await openPrinterPreferences(selectedPrinterName);
+      if (res?.ok) {
+        onNotify?.(`Opened ${selectedPrinterName} Printing Preferences on Windows.`);
+      } else {
+        onNotify?.(res?.error || 'Could not open Printing Preferences.');
+      }
+    } catch (err) {
+      onNotify?.(err?.message || 'Could not open Printing Preferences.');
+    }
+  }, [selectedPrinterName, onNotify]);
+
+  const directPrintReady = Boolean(
+    directPrintStatus.supported &&
+      directPrintStatus.spoolerRunning &&
+      selectedPrinter &&
+      selectedPrinterName
+  );
+
+  const handleDirectPrintNow = useCallback(async () => {
+    if (!directPrintReady) {
+      onPrintNow();
+      return;
+    }
+    if (sheetData.totalPhotos === 0) return;
+    if (sheetData.hasOverflow) {
+      onNotify?.(
+        `Sheet overflows ${sheetData.pm.name} by ${sheetData.overflowPhotos} photo(s). Switch paper or reduce quantities first.`
+      );
+      return;
+    }
+    if (directPrintBusyRef.current) return;
+
+    directPrintBusyRef.current = true;
+    setDirectPrintBusy(true);
+    setDirectPrintFeedback(null);
+
+    try {
+      const cleanCanvas = renderCleanSheetCanvas(sheetData);
+      const pngDataUrl = await canvasToPngDataUrlAsync(cleanCanvas);
+      const mediaLbl = getMediaLabel(selectedPrinter, mediaTypeId);
+      const qualLbl = getQualityLabel(selectedPrinter, qualityId);
+
+      const res = await sendDirectPrintJob({
+        printerName: selectedPrinterName,
+        pngDataUrl,
+        paperId: sheetData.pm.id,
+        widthMm: sheetData.pm.wMm,
+        heightMm: sheetData.pm.hMm,
+        mediaTypeId,
+        mediaTypeNs,
+        qualityId,
+        qualityNs,
+        copies,
+        borderless: false,
+        jobName: `PH ID Studio - ${sheetData.pm.name} (${sheetData.totalPhotos} IDs)`,
+      });
+
+      if (autoLogSales && onLogDirectPrintSale) {
+        onLogDirectPrintSale(sheetData, copies);
+      }
+
+      const summary = `Sent ${copies}× ${sheetData.pm.name} to ${selectedPrinterName} (${mediaLbl} • ${qualLbl})`;
+      setDirectPrintFeedback({
+        tone: 'success',
+        message: summary,
+        confirmedMedia: res?.confirmedMedia || '',
+        confirmedQuality: res?.confirmedQuality || '',
+      });
+      onNotify?.(summary);
+    } catch (err) {
+      const msg = err?.message || 'Direct print failed. You can still use Browser Print.';
+      setDirectPrintFeedback({ tone: 'error', message: msg });
+      onNotify?.(msg);
+    } finally {
+      directPrintBusyRef.current = false;
+      setDirectPrintBusy(false);
+    }
+  }, [
+    directPrintReady,
+    onPrintNow,
+    sheetData,
+    selectedPrinter,
+    selectedPrinterName,
+    mediaTypeId,
+    mediaTypeNs,
+    qualityId,
+    qualityNs,
+    copies,
+    autoLogSales,
+    onLogDirectPrintSale,
+    onNotify,
+  ]);
+
+  const handleRefreshPrintersClick = useCallback(
+    () => refreshPrinters({ showNotice: true }),
+    [refreshPrinters]
+  );
+
+  const directPrintProps = useMemo(
+    () => ({
+      ...directPrintStatus,
+      ready: directPrintReady,
+      selectedPrinter,
+      selectedPrinterName,
+      mediaTypeId,
+      qualityId,
+      copies,
+      printing: directPrintBusy,
+      feedback: directPrintFeedback,
+    }),
+    [
+      directPrintStatus,
+      directPrintReady,
+      selectedPrinter,
+      selectedPrinterName,
+      mediaTypeId,
+      qualityId,
+      copies,
+      directPrintBusy,
+      directPrintFeedback,
+    ]
+  );
+
   const activeCustomerId = activeItem?.customerId;
   const handleAddSameCustomerPhoto = useCallback(
     () => onAddSameCustomerPhoto(activeCustomerId),
@@ -192,6 +466,14 @@ function PrintStudio({
               todayRevenue={todayRevenue}
               todaySheetsCount={todaySheetsCount}
               autoLogSales={autoLogSales}
+              directPrint={directPrintProps}
+              onRefreshPrinters={handleRefreshPrintersClick}
+              onSelectPrinter={handleSelectPrinter}
+              onSelectMediaType={handleSelectMediaType}
+              onSelectQuality={handleSelectQuality}
+              onCopiesChange={handleCopiesChange}
+              onOpenDriverPreferences={handleOpenDriverPreferences}
+              onDirectPrintNow={handleDirectPrintNow}
               onPrintNow={onPrintNow}
               onDownloadPng={onDownloadPng}
               onDownloadPdf={onDownloadPdf}
@@ -238,6 +520,9 @@ function PrintStudio({
         showPreviewLabels={showPreviewLabels}
         onTogglePreviewLabels={onTogglePreviewLabels}
         sheetData={sheetData}
+        directPrinterName={directPrintReady ? selectedPrinterName : ''}
+        directPrintBusy={directPrintBusy}
+        onDirectPrintNow={directPrintReady ? handleDirectPrintNow : null}
         onPrintNow={onPrintNow}
         onUploadFile={handleStageUploadFile}
       />

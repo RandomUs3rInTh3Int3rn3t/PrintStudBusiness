@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Printer, Tag, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, Loader2, Printer, Tag, ZoomIn, ZoomOut } from 'lucide-react';
 import { PAPER_SIZES } from '../../constants/printPresets';
 import { renderSheetToCanvas } from '../../utils/printSheetEngine';
 
@@ -12,6 +12,9 @@ function PrintLiveStage({
   showPreviewLabels,
   onTogglePreviewLabels,
   sheetData,
+  directPrinterName = '',
+  directPrintBusy = false,
+  onDirectPrintNow = null,
   onPrintNow,
   onUploadFile,
 }) {
@@ -266,17 +269,31 @@ function PrintLiveStage({
 
           <button
             type="button"
-            disabled={!canPrint}
-            onClick={onPrintNow}
+            disabled={!canPrint || directPrintBusy}
+            onClick={onDirectPrintNow || onPrintNow}
             title={
               hasOverflow
                 ? `Overflow safety lock: ${sheetData.overflowPhotos} photo(s) exceed ${pm.name}`
+                : directPrinterName
+                ? `Direct Print ${pm.name} to ${directPrinterName} (Glossy Photo • 1:1 Size)`
                 : 'Print sheet at 100% / Actual Size'
             }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-600/30 disabled:text-zinc-500 text-white transition-colors"
           >
-            <Printer className="w-3.5 h-3.5" />
-            <span>{hasOverflow ? 'Overflow' : `Print ${pm.name}`}</span>
+            {directPrintBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Printer className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {hasOverflow
+                ? 'Overflow'
+                : directPrintBusy
+                ? 'Printing...'
+                : directPrinterName
+                ? `Direct Print ${pm.name}`
+                : `Print ${pm.name}`}
+            </span>
           </button>
         </div>
       </div>

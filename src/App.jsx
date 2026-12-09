@@ -2190,17 +2190,18 @@ export default function App() {
     [todaySales]
   );
 
-  const recordSaleFromSheet = useCallback((targetSheetData) => {
+  const recordSaleFromSheet = useCallback((targetSheetData, copies = 1) => {
     if (!targetSheetData || targetSheetData.totalPhotos === 0 || targetSheetData.hasOverflow) {
       return;
     }
     const groups = targetSheetData.customerGroups || [];
     if (groups.length === 0) return;
 
+    const safeCopies = Math.max(1, Math.min(20, Math.round(Number(copies) || 1)));
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const multiCust = groups.length > 1;
-    const pkgSummary = groups
+    const baseSummary = groups
       .map((grp) => {
         if (grp.items.length === 1) {
           const pkg = grp.items[0].pkg;
@@ -2217,10 +2218,10 @@ export default function App() {
       id: `sale_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       dateKey: getTodayKey(),
       time: timeStr,
-      paper: targetSheetData.pm.name,
-      summary: pkgSummary,
+      paper: safeCopies > 1 ? `${targetSheetData.pm.name} ×${safeCopies}` : targetSheetData.pm.name,
+      summary: safeCopies > 1 ? `${safeCopies}× [${baseSummary}]` : baseSummary,
       customers: targetSheetData.uniqueCustomerCount,
-      total: targetSheetData.totalPrice,
+      total: targetSheetData.totalPrice * safeCopies,
     };
 
     setSalesLog((prev) => {
@@ -3279,6 +3280,8 @@ export default function App() {
               onRemoveSheetItem={handleRemoveSheetItem}
               onClearSheet={handleClearPrintSheet}
               onPrintNow={handlePrintSheetNow}
+              onLogDirectPrintSale={recordSaleFromSheet}
+              onNotify={showToast}
               onDownloadPng={handleDownloadSheetPng}
               onDownloadPdf={handleDownloadSheetPdf}
               onOpenSalesLog={handleOpenSalesLog}

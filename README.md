@@ -25,7 +25,9 @@ PH ID Studio streamlines the entire counter workflow—from raw customer selfie 
 - **Multi-Customer Auto-Packing:** Pack multiple poses or multiple customers onto a single sheet to minimize photo paper waste.
 - **Framing & Name Tags:** Per-photo zoom, pan, Fit/Fill mode, seamless shoulder extension, 90° rotate/flip, brightness/contrast, and optional printed Name Tag / signature bar.
 - **Shop Pricing & Daily Sales Log:** Customize preset package prices and per-piece rates, auto-log printed sheets locally, and export daily sales to CSV.
-- **Flexible Output:** Print directly from Chrome/Edge, download a **300 DPI PNG**, or export a **Print-Ready PDF** with exact physical sizing.
+- **Flexible Output & Direct Windows Printing:**
+  - **Built-In Direct Print (Windows):** Bypass Chrome's print dialog completely—select your printer (e.g., Canon PIXMA G4770, Epson EcoTank), auto-select **Photo Paper Plus Glossy II / Glossy Photo Paper** + **High Quality** with **Borderless OFF** (exact 1:1 millimeter ID sizing), pick copies, or open native driver preferences in one click.
+  - **Browser Print & Files:** Also supports standard Browser Print, **300 DPI PNG**, and **Print-Ready PDF** with exact physical sizing.
 
 ### 3. Optional Cloud AI Enhancement
 - **Gemini AI (Strictly Optional):** Bring your own Gemini API key in the **Gemini** modal for optional generative Lasso Spot Fill and visual QA. The app never makes external AI calls unless you configure a key and explicitly invoke it.
@@ -83,12 +85,15 @@ npm run dev -- --open
 
 ---
 
-## Printing Settings (Exact Physical Size)
+## Printing Settings (Exact Physical Size & Glossy Photo Paper)
 
-When printing directly from Chrome or Edge:
-- **Paper Size:** Match your loaded photo paper (`A4`, `5R`, or `4R`)
-- **Margins:** `None`
-- **Scale:** `100%` / `Actual Size` *(never "Fit to page")*
+- **Recommended (Windows Direct Print):** In **Print Sheet → Step 3 (Print)**, select your photo printer, keep **Photo Paper Type** on **Photo Paper Plus Glossy II** (or **Glossy Photo Paper**) and **Print Quality** on **High**, and load glossy photo paper with the shiny side facing **front** in the Rear Tray. *(Using Glossy media automatically switches hybrid ink printers like Canon PIXMA G4770 from dry Pigment Black to glossy Dye ink.)*
+- **Fallback (Chrome / Edge Browser Print):** Click **More settings → Print using system dialog**, then set:
+  - **Paper Type:** `Photo Paper Plus Glossy II` / `Glossy Photo Paper` *(never Plain Paper)*
+  - **Quality:** `High`
+  - **Paper Size:** Match your loaded photo paper (`A4`, `5R`, or `4R`)
+  - **Margins:** `None`
+  - **Scale:** `100%` / `Actual Size` *(never "Fit to page")*
 
 ---
 
