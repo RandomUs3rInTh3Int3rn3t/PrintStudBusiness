@@ -52,12 +52,13 @@ PH ID Studio streamlines the entire counter workflow—from raw customer selfie 
 Double-click **`Start-PH-ID-Studio.bat`** in the project root.
 
 On first run after cloning, it automatically:
-1. Installs npm dependencies (`npm install`)
-2. Downloads and bundles all local offline AI models into `public/models/` (`npm run bundle-models`)
-3. Builds the optimized production bundle (`npm run build`)
-4. Starts the local server at `http://localhost:4173/` and opens your browser
+1. Checks GitHub for updates (skips automatically if offline)
+2. Installs npm dependencies (`npm install`)
+3. Downloads and bundles all local offline AI models into `public/models/` (`npm run bundle-models`)
+4. Builds the optimized production bundle (`npm run build`)
+5. Starts the local server at `http://localhost:4173/` and opens your browser
 
-On every subsequent launch, startup is instant and **100% offline**.
+On every subsequent launch, it silently checks GitHub for new updates (auto-rebuilding only if an update was downloaded, and skipping in under 2 seconds when offline).
 
 ### Option B — Command Line Setup
 

@@ -30,7 +30,13 @@ if not errorlevel 1 (
     exit /b 0
 )
 
-REM 3. Install dependencies automatically if node_modules was not copied
+REM 3. Check GitHub for updates automatically (skips instantly if offline or not a Git clone)
+if exist "scripts\auto-update.mjs" (
+    node "scripts\auto-update.mjs"
+    echo.
+)
+
+REM 4. Install dependencies automatically if node_modules was not copied
 if not exist "node_modules\" (
     echo [Setup 1/3] node_modules not found. Running npm install...
     echo ^(Requires internet the first time after cloning.^)
@@ -44,7 +50,7 @@ if not exist "node_modules\" (
     )
 )
 
-REM 4. Download offline AI models automatically if public/models is missing (e.g. fresh GitHub clone)
+REM 5. Download offline AI models automatically if public/models is missing (e.g. fresh GitHub clone)
 if not exist "public\models\mediapipe\face_landmarker.task" (
     echo [Setup 2/3] Offline AI models not found. Bundling models into public\models\...
     echo ^(One-time download of ~773 MB for 100%% offline AI operation.^)
@@ -58,7 +64,7 @@ if not exist "public\models\mediapipe\face_landmarker.task" (
     )
 )
 
-REM 5. Build production bundle automatically if dist/index.html is missing
+REM 6. Build production bundle automatically if dist/index.html is missing
 if not exist "dist\index.html" (
     echo [Setup 3/3] Production build not found. Building dist/...
     echo.
